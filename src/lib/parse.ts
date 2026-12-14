@@ -42,6 +42,20 @@ export function thumbUrlOf(it: Item): string | undefined {
   return (c.find((x) => x.width >= 150) ?? c.at(-1))?.url
 }
 
+const CODE = /^[\w-]{1,64}$/
+
+/** 背景程式收到的貼文來自 IG 頁面，頁面上任何程式都能偽造：只留格式對的貼文代碼和 IG 伺服器的網址 */
+export function cleanPosts(posts: unknown, creator: string): CollectMessage['posts'] {
+  return (Array.isArray(posts) ? posts : []).flatMap((p: Item) => {
+    if (typeof p?.code !== 'string' || !CODE.test(p.code)) return []
+    const { audioUrl, videoUrl, thumbUrl, ...rest } = p
+    return [{
+      ...rest, code: p.code, creator, takenAt: num(p.takenAt) ?? 0, caption: typeof p.caption === 'string' ? p.caption : '',
+      ...(igCdn(audioUrl) && { audioUrl }), ...(igCdn(videoUrl) && { videoUrl }), ...(igCdn(thumbUrl) && { thumbUrl }),
+    } as CollectMessage['posts'][number]]
+  })
+}
+
 /** 找這位主播的頭像網址。貼文裡的 user 通常沒有頭像，它在另一段主播資料裡，所以整份找 username 相符的物件 */
 export function avatarOf(json: unknown, creator: string): string | undefined {
   let found: string | undefined

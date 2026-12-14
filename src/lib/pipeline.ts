@@ -147,12 +147,7 @@ export async function buildKnowledgeBase(creator: Creator, settings: Settings, o
 
   const items = use.map((p, i) => ({ n: i + 1, topic: p.digest!.topic, points: p.digest!.points }))
   const budget = inputBudget(settings.provider)
-  const batches: (typeof items)[] = [[]]
-  for (const it of items) {
-    const cur = batches[batches.length - 1]
-    if (cur.length && JSON.stringify([...cur, it]).length > budget) batches.push([])
-    batches[batches.length - 1].push(it)
-  }
+  const batches = batchBy(items, budget)
 
   const total = batches.length + (batches.length > 1 ? 1 : 0)
   let step = 0
@@ -235,6 +230,17 @@ export async function buildKnowledgeBase(creator: Creator, settings: Settings, o
     postCount: use.length,
   })
   await cached.clear()
+}
+
+/** 依字數上限分批：每批的 JSON 不超過 budget，單筆超過也自成一批 */
+export function batchBy<T>(items: T[], budget: number): T[][] {
+  const batches: T[][] = [[]]
+  for (const it of items) {
+    const cur = batches[batches.length - 1]
+    if (cur.length && JSON.stringify([...cur, it]).length > budget) batches.push([])
+    batches[batches.length - 1].push(it)
+  }
+  return batches
 }
 
 export async function keptPosts(creator: Creator) {

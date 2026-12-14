@@ -12,7 +12,8 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { LlmError } from '@/lib/llm'
-import { processCreator, type Progress, type RunEvent, type Step } from '@/lib/pipeline'
+import { processCreator, type Progress, type RunEvent } from '@/lib/pipeline'
+import { stopTracker, type StopWhere } from '@/lib/stop'
 import { cn } from '@/lib/utils'
 import { browserLang, resolveLang, setLang, t } from '@/lib/i18n'
 import { deleteCreator, getCreators, getSettings, onStoreChange } from '@/lib/store'
@@ -40,7 +41,7 @@ export interface Stopped {
   reason: string
   startedAt: number
   log: LogEntry[]
-  where?: { step?: Step; index?: number; code?: string }
+  where?: StopWhere
   /** 額度或忙碌造成的暫停，不是錯誤 */
   waiting?: boolean
 }
@@ -88,17 +89,13 @@ export default function App() {
     // 紀錄和最後一次進度放在這裡累積：停下時直接讀，不受 state 更新時機影響
     let log: LogEntry[] = []
     let last: Progress = { done: 0, total: 0, status: t('app.preparing') }
-    // 萃取失敗後還會先整合知識庫才停，停在哪一則要記失敗當下，不是最後一次進度
-    let step: Step | undefined
-    let failed: { text: string; where: NonNullable<Stopped['where']> } | undefined
+    const stop = stopTracker()
     setRun({ creator: creator.name, progress: last, startedAt, log })
     try {
       await task(creator, ctrl.signal, (progress) => {
         if (progress.event) log = [...log, { ...progress.event, at: Date.now() }]
         last = progress
-        if (progress.step) step = progress.step
-        if (progress.event && progress.event.level !== 'info' && !progress.step && step)
-          failed = { text: progress.event.text, where: { step, index: progress.done, ...(progress.event.code && { code: progress.event.code }) } }
+        stop.see(progress)
         setRun({ creator: creator.name, progress, startedAt, log })
       })
       if (!ctrl.signal.aborted) toast.success(doneMsg)
@@ -108,8 +105,8 @@ export default function App() {
       const waiting = e instanceof LlmError && e.isWait
       if (waiting) toast(msg, { duration: 10000 })
       else toast.error(msg, { duration: 10000 })
-      if (failed?.text !== msg) log = [...log, { level: waiting ? 'warn' : 'error', text: msg, code: last.current, at: Date.now() }]
-      const where = failed?.text === msg ? failed.where : last.step && { step: last.step, ...(last.current && { index: last.done + 1, code: last.current }) }
+      if (!stop.reported(msg)) log = [...log, { level: waiting ? 'warn' : 'error', text: msg, code: last.current, at: Date.now() }]
+      const where = stop.where(msg)
       setStopped({ creator: creator.name, reason: msg, startedAt, log, ...(where && { where }), ...(waiting && { waiting }) })
       if (e instanceof LlmError && (e.kind === 'auth' || e.kind === 'model')) setSettingsOpen(true)
     } finally {

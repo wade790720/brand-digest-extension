@@ -1,6 +1,6 @@
 import { getLang, hookTypeLabel, t, type Key, type Lang } from '@/lib/i18n'
 import { LlmError, generate, inputBudget, parseJson } from '@/lib/llm'
-import { cachedCaller, sourceIndex, stripFence, type Progress } from '@/lib/pipeline'
+import { batchBy, cachedCaller, sourceIndex, stripFence, type Progress } from '@/lib/pipeline'
 import { HOOK_TYPES } from '@/lib/prompts'
 import { hookOf } from '@/lib/decode'
 import { getPosts, getSettings, savePlaybook, updatePost } from '@/lib/store'
@@ -145,12 +145,7 @@ export async function buildPlaybook(creator: Creator, signal: AbortSignal, onPro
   }))
 
   const budget = inputBudget(settings.provider)
-  const batches: (typeof items)[] = [[]]
-  for (const it of items) {
-    const cur = batches[batches.length - 1]
-    if (cur.length && JSON.stringify([...cur, it]).length > budget) batches.push([])
-    batches[batches.length - 1].push(it)
-  }
+  const batches = batchBy(items, budget)
   const total = todo.length + batches.length + (batches.length > 1 ? 1 : 0)
   let step = todo.length
   const cached = await cachedCaller(`script:${creator.name}`, settings, signal)

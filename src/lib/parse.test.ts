@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { audioUrlOf, extractPosts, profileOf, thumbUrlOf } from './parse'
+import { audioUrlOf, cleanPosts, extractPosts, profileOf, thumbUrlOf } from './parse'
 
 // 結構照 2026-10 實際觀察到的主播主頁 graphql 回應（網址為假）
 const manifest =
@@ -78,4 +78,19 @@ it('不是 IG 伺服器的網址不收：頁面上別的程式送來的不下載
   const p = extractPosts({ items: [evil] }, 'coach')!.posts[0]
   expect(p.videoUrl).toBeUndefined()
   expect('thumbUrl' in p).toBe(false)
+})
+
+describe('cleanPosts', () => {
+  it('偽造的訊息：別處的網址拿掉、怪的貼文代碼整則丟掉、創作者以訊息為準', () => {
+    const out = cleanPosts([
+      { code: 'AAA', creator: 'other', takenAt: 5, caption: '文案', audioUrl: 'https://evil.example/a.mp3', thumbUrl: 'https://scontent.cdninstagram.com/t.jpg' },
+      { code: '../x)', caption: '壞代碼' },
+      { code: 'BBB', takenAt: 'x', caption: 3 },
+    ], 'coach')
+    expect(out).toEqual([
+      { code: 'AAA', creator: 'coach', takenAt: 5, caption: '文案', thumbUrl: 'https://scontent.cdninstagram.com/t.jpg' },
+      { code: 'BBB', creator: 'coach', takenAt: 0, caption: '' },
+    ])
+    expect(cleanPosts('不是陣列', 'coach')).toEqual([])
+  })
 })
