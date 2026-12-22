@@ -9,10 +9,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { t } from '@/lib/i18n'
 import { getTheories, saveTheory } from '@/lib/store'
-import { proposeSkeleton, skeletonToText, textToSkeleton } from '@/lib/theory'
+import { ALL, proposeSkeleton, skeletonToText, textToSkeleton } from '@/lib/theory'
 import type { Creator, Theory } from '@/types'
-
-export const ALL = '全部內容'
 
 export function TheoryDialog({ creator, open, initialTopic, onOpenChange, onStart }: {
   creator: Creator

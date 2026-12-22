@@ -120,3 +120,55 @@ it('知識庫：修正那次呼叫失敗，就存原本的版本，沒引用的�
   expect(kb).toMatch(/3\. 主題3 — \[看原文\]\([^)]+\)（未引用）/)
   expect(kb).toContain('1 則沒有被引用')
 })
+
+it('知識庫：AI 回空白時不存檔，原本的知識庫留著', async () => {
+  const { buildKnowledgeBase } = await import('./pipeline')
+  const { getKnowledgeBase, getSettings } = await import('./store')
+  mem.set('kb:coach', JSON.stringify({ markdown: '原本的', updatedAt: 1, postCount: 2 }))
+  reply = ''
+  await expect(buildKnowledgeBase(kbPosts(2), await getSettings(), () => {})).rejects.toMatchObject({ kind: 'empty' })
+  expect((await getKnowledgeBase('coach'))!.markdown).toBe('原本的')
+})
+
+it('知識庫：一批寫不完被切斷，就拆成小批再做', async () => {
+  const { buildKnowledgeBase } = await import('./pipeline')
+  const { getKnowledgeBase, getSettings } = await import('./store')
+  let n = 0
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ choices: [{ message: { content: fullKb }, finish_reason: ++n === 1 ? 'length' : 'stop' }] })))
+  await buildKnowledgeBase(kbPosts(3), await getSettings(), () => {})
+  expect(n).toBe(4) // 切斷一次、兩個小批、合併
+  expect((await getKnowledgeBase('coach'))!.markdown).toContain('## 可行動清單')
+})
+
+it('萃取中途停下：沒有新完成的貼文就不重做知識庫，有才整合', async () => {
+  const c = kbPosts(2)
+  const mark = (updatedAt: number) => mem.set('kb:coach', JSON.stringify({ markdown: '原本的', updatedAt, postCount: 1 }))
+  mem.set('post:K1', JSON.stringify({ ...mem.json('post:K1'), processedAt: 100 }))
+  mem.set('post:K2', JSON.stringify({ ...mem.json('post:K2'), status: 'new', digest: undefined }))
+  let calls = 0
+  vi.stubGlobal('fetch', async () => (++calls === 1 ? new Response('per day', { status: 429 })
+    : new Response(JSON.stringify({ choices: [{ message: { content: fullKb } }] }))))
+  const stop = () => processCreator(c, new AbortController().signal, () => {})
+  mark(200)
+  await expect(stop()).rejects.toMatchObject({ kind: 'quota' })
+  expect(calls).toBe(1)
+  expect(mem.json('kb:coach').markdown).toBe('原本的')
+  calls = 0
+  mark(50)
+  await expect(stop()).rejects.toMatchObject({ kind: 'quota' })
+  expect(mem.json('kb:coach').markdown).not.toBe('原本的')
+})
+
+it('理論對位：一批格式壞掉會重試一次，還是壞就停下，不存漏掉內容的文件', async () => {
+  const { buildTheory } = await import('./theory')
+  const c = kbPosts(2)
+  const sk = [{ id: 'T1', name: 'X', source: '', principles: [{ id: 'T1.1', name: 'p' }] }]
+  const build = () => buildTheory(c, 'x', sk, new AbortController().signal, () => {})
+  let replies = ['壞的', '還是壞的']
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ choices: [{ message: { content: replies.shift() } }] })))
+  await expect(build()).rejects.toMatchObject({ kind: 'bad_json' })
+  expect(mem.has('theory:coach')).toBe(false)
+  replies = ['壞的', '{"mapped":{"T1.1":["1-1","2-1"]}}', '### X', '## 一句話總結\nok']
+  await build()
+  expect(mem.json('theory:coach').x.markdown).toContain('## 一句話總結')
+})

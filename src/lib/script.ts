@@ -163,8 +163,15 @@ export async function buildPlaybook(creator: Creator, signal: AbortSignal, onPro
   }
   // ponytail: 分批結果合併一次就好；一次合不下就直接接起來（同知識庫的上限），要更好請換上限大的模型
   if (parts.length > 1) {
-    const merged = parts.join('').length <= budget ? stripFence(await ask(t('script.merge'), mergeUser(creator.name, parts, lang))) : null
-    parts = [merged ?? parts.join('\n\n')]
+    let merged = parts.join('\n\n')
+    if (parts.join('').length <= budget) {
+      try {
+        merged = stripFence(await ask(t('script.merge'), mergeUser(creator.name, parts, lang)))
+      } catch (e) {
+        if (!(e instanceof LlmError && e.kind === 'cut')) throw e
+      }
+    }
+    parts = [merged]
   }
 
   const table = statsTable(hookStats(use), lang)

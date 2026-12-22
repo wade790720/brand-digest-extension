@@ -3,7 +3,7 @@ import { MODEL_OPTIONS, getModelLists, getModelStatus, setModelStatus } from '@/
 import type { Provider, Settings } from '@/types'
 
 export class LlmError extends Error {
-  readonly kind: 'auth' | 'quota' | 'model' | 'rate' | 'overload' | 'too_large' | 'bad_json' | 'other'
+  readonly kind: 'auth' | 'quota' | 'model' | 'rate' | 'overload' | 'too_large' | 'bad_json' | 'cut' | 'empty' | 'other'
   readonly retryAfterSec?: number
   constructor(message: string, kind: LlmError['kind'], retryAfterSec?: number) {
     super(message)
@@ -55,6 +55,13 @@ async function post(provider: Provider, url: string, headers: Record<string, str
   return res.json()
 }
 
+/** 寫到一半被切斷或空白的回應不能當成完成品，不然會蓋掉原本的好內容 */
+function whole(p: Provider, text: string, cut: boolean) {
+  if (cut) throw new LlmError(t('llm.cut', { name: PROVIDER_NAMES[p] }), 'cut')
+  if (!text.trim()) throw new LlmError(t('llm.empty', { name: PROVIDER_NAMES[p] }), 'empty')
+  return text
+}
+
 async function callOnce(s: Settings, system: string, user: string, json: boolean, signal?: AbortSignal): Promise<string> {
   const p = s.provider
   const key = s.keys[p]
@@ -68,7 +75,7 @@ async function callOnce(s: Settings, system: string, user: string, json: boolean
       model, messages, temperature: 0.3, ...(strict ? { response_format: { type: 'json_object' } } : {}),
     }, signal)
     const r = await ask(json).catch((e) => (json && e instanceof LlmError && e.kind === 'bad_json' ? ask(false) : Promise.reject(e)))
-    return r.choices?.[0]?.message?.content ?? ''
+    return whole(p, r.choices?.[0]?.message?.content ?? '', r.choices?.[0]?.finish_reason === 'length')
   }
   if (p === 'gemini') {
     const r = await post(p, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -77,7 +84,7 @@ async function callOnce(s: Settings, system: string, user: string, json: boolean
         contents: [{ role: 'user', parts: [{ text: user }] }],
         generationConfig: { temperature: 0.3, ...(json ? { responseMimeType: 'application/json' } : {}) },
       }, signal)
-    return (r.candidates?.[0]?.content?.parts ?? []).map((x: { text?: string }) => x.text ?? '').join('')
+    return whole(p, (r.candidates?.[0]?.content?.parts ?? []).map((x: { text?: string }) => x.text ?? '').join(''), r.candidates?.[0]?.finishReason === 'MAX_TOKENS')
   }
   const { default: Anthropic } = await import('@anthropic-ai/sdk')
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 0 })
@@ -85,7 +92,7 @@ async function callOnce(s: Settings, system: string, user: string, json: boolean
     const msg = await client.messages
       .stream({ model, max_tokens: 16000, system, messages: [{ role: 'user', content: user }] }, { signal })
       .finalMessage()
-    return msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
+    return whole(p, msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(''), msg.stop_reason === 'max_tokens')
   } catch (e) {
     if (e instanceof Anthropic.APIError) throw classify(e.status ?? 0, e.message, p, e.headers?.get?.('retry-after'))
     throw e

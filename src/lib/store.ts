@@ -219,13 +219,16 @@ export async function importAll(backup: unknown): Promise<number> {
   for (const [k, v] of Object.entries(data)) {
     const old = local[k]
     if (!old) continue
-    if (k.startsWith('post:') && old.status === 'done' && (v as Post).status !== 'done') data[k] = old
+    if (k.startsWith('post:') && old.status === 'done') data[k] = { ...(v as Post), ...old } // 本機做好的都留著，備份只補本機沒有的
     if (k.startsWith('creator:')) {
       const c = v as Creator
       data[k] = { ...old, ...c, codes: [...new Set([...c.codes, ...(old as Creator).codes])] }
     }
     if ((k.startsWith('kb:') || k.startsWith('playbook:')) && (old.updatedAt ?? 0) > ((v as KnowledgeBase).updatedAt ?? 0)) data[k] = old
-    if (k.startsWith('theory:')) data[k] = { ...old, ...(v as object) }
+    if (k.startsWith('theory:')) {
+      const newer = Object.entries(v as Record<string, TheoryDoc>).filter(([topic, d]) => !old[topic] || (d?.updatedAt ?? 0) > (old[topic].updatedAt ?? 0))
+      data[k] = { ...old, ...Object.fromEntries(newer) }
+    }
     if (k.startsWith('checks:')) data[k] = [...new Set([...(old as string[]), ...(v as string[])])]
   }
   await area.set(data)

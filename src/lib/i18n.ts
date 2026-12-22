@@ -262,6 +262,8 @@ const zh = {
   'llm.whisperAll': 'Groq 轉錄（語音轉文字）的兩個模型今天的免費額度都用完了。轉錄固定用 Groq，換「整理重點用的 AI」沒有用。額度是滾動 24 小時計算，晚點再萃取一次。',
   'llm.keyWrong': '金鑰不對。請回到 Groq 重新複製一次，開頭應該是 gsk_。',
   'llm.keyHttp': 'Groq 回應錯誤（HTTP {status}），請稍後再試。',
+  'llm.cut': '{name} 的回應寫到一半就斷了，這次的結果沒有儲存。請再試一次，或到設定換一個模型。',
+  'llm.empty': '{name} 回傳空白，這次的結果沒有儲存。請再試一次，或到設定換一個模型。',
   'llm.offline': '連不上 Groq，請確認網路連線。',
 
   'ai.lang': '一律使用繁體中文（原文是簡體也要轉成繁體）。',
@@ -600,6 +602,8 @@ const en: Record<Key, string> = {
   'llm.whisperAll': "Both Groq transcription models used up today's free quota. Transcripts always use Groq, so changing the summary AI does not help. The quota resets over 24 hours. Extract again later.",
   'llm.keyWrong': 'This key is wrong. Copy it again from Groq. It starts with gsk_.',
   'llm.keyHttp': 'Groq error (HTTP {status}). Try again later.',
+  'llm.cut': "{name}'s answer was cut off, so this result was not saved. Try again, or pick another model in Settings.",
+  'llm.empty': '{name} returned an empty answer, so this result was not saved. Try again, or pick another model in Settings.',
   'llm.offline': 'Cannot reach Groq. Check your connection.',
 
   'ai.lang': 'Write everything in English, even when the source is in Chinese.',

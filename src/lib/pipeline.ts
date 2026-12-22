@@ -3,7 +3,7 @@ import { toJpeg } from '@/lib/image'
 import { LlmError, PROVIDER_NAMES, generate, inputBudget, parseJson, transcribe } from '@/lib/llm'
 import { getLang, t, type Lang } from '@/lib/i18n'
 import { HOOK_TYPES, aggregateSystem, aggregateUser, digestSystem, digestUser, fixUser, mergeUser } from '@/lib/prompts'
-import { getCache, getPost, getPosts, getSettings, saveCache, saveKnowledgeBase, updatePost } from '@/lib/store'
+import { getCache, getKnowledgeBase, getPost, getPosts, getSettings, saveCache, saveKnowledgeBase, updatePost } from '@/lib/store'
 import type { Creator, Digest, Post, Settings } from '@/types'
 
 /** 萃取一則貼文的步驟；kb 是最後整合知識庫 */
@@ -134,7 +134,11 @@ export async function processCreator(creator: Creator, signal: AbortSignal, onPr
   if (signal.aborted) return
   const kbProgress = (p: Progress) => onProgress({ ...p, codes, step: 'kb' })
   if (fatal) {
-    await buildKnowledgeBase(creator, settings, kbProgress, signal).catch(() => {})
+    // 有還沒整合的貼文才整合；限流或供應商忙時不試，不然又要重試好幾分鐘才停
+    const kb = await getKnowledgeBase(creator.name)
+    const stale = !kb || (await getPosts(creator)).some((p) => p.status === 'done' && (p.processedAt ?? 0) > kb.updatedAt)
+    if (stale && fatal.kind !== 'rate' && fatal.kind !== 'overload')
+      await buildKnowledgeBase(creator, settings, kbProgress, signal).catch(() => {})
     throw fatal
   }
   await buildKnowledgeBase(creator, settings, kbProgress, signal)
@@ -159,7 +163,8 @@ export async function buildKnowledgeBase(creator: Creator, settings: Settings, o
   const call = (user: string) => cached.call(aggregateSystem(lang), user, {
     onStart: () => say(`${status}${t('kb.batchSlow')}`), onWait: (m) => say(`${status}${m}`),
   })
-  const tooLarge = (e: unknown) => e instanceof LlmError && e.kind === 'too_large'
+  // 送太多或寫不完，分小批都有用
+  const tooLarge = (e: unknown) => e instanceof LlmError && (e.kind === 'too_large' || e.kind === 'cut')
   const digestBatch = async (b: typeof items): Promise<string[]> => {
     try {
       return [stripFence(await call(aggregateUser(creator.name, b.length, JSON.stringify(b), lang)))]

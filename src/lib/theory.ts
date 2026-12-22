@@ -1,5 +1,5 @@
 import { getLang, t, type Lang } from '@/lib/i18n'
-import { generate, inputBudget, parseJson } from '@/lib/llm'
+import { LlmError, PROVIDER_NAMES, generate, inputBudget, parseJson } from '@/lib/llm'
 import { cachedCaller, keptPosts, sourceIndex, stripFence, type Progress } from '@/lib/pipeline'
 import { getSettings, saveTheory } from '@/lib/store'
 import type { Creator, Theory } from '@/types'
@@ -158,7 +158,10 @@ export function fit(lines: string[], max: number) {
   return out.trimEnd()
 }
 
-const topicName = (topic: string, lang: Lang) => (topic === '全部內容' ? t('theory.all', {}, lang) : topic)
+/** 沒指定主題時的儲存鍵，不是顯示文字 */
+export const ALL = '全部內容'
+
+const topicName = (topic: string, lang: Lang) => (topic === ALL ? t('theory.all', {}, lang) : topic)
 
 export async function proposeSkeleton(creator: Creator, topic: string): Promise<Theory[]> {
   const settings = await getSettings()
@@ -201,6 +204,16 @@ export async function buildTheory(creator: Creator, topic: string, skeleton: The
   const ask = (status: string, system: string, user: string, json = false) =>
     cached.call(system, user, { json, onStart: () => say(status), onWait: (m) => say(`${status}${m}`) })
 
+  // 格式壞掉重試一次；還是壞就停下，不能當成這批什麼都沒對上。其他批有快取，繼續時只重做這批
+  const mapBatch = async (status: string, user: string) => {
+    for (let tries = 0; tries < 2; tries++) {
+      const raw = parseJson(await ask(status, mapSystem(lang), user, true))
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw
+      await cached.forget(mapSystem(lang), user)
+    }
+    throw new LlmError(t('llm.badJson', { name: PROVIDER_NAMES[settings.provider] }), 'bad_json')
+  }
+
   // ponytail: 不同批次可能各自產生意思相近的獨門群組，目前不合併；飽和度會因此略偏高
   const m: Mapping = { mapped: {}, unique: [], conflicts: [] }
   for (const [i, b] of batches.entries()) {
@@ -208,9 +221,7 @@ export async function buildTheory(creator: Creator, topic: string, skeleton: The
     const status = t('theory.mapBatch', { i: i + 1, n: batches.length })
     say(status)
     const user = mapUser(skText, b.join('\n'))
-    const raw = parseJson(await ask(status, mapSystem(lang), user, true))
-    if (!raw) await cached.forget(mapSystem(lang), user)
-    const part = toMapping(raw)
+    const part = toMapping(await mapBatch(status, user))
     for (const [node, ids] of Object.entries(part.mapped)) (m.mapped[node] ??= []).push(...ids)
     m.unique.push(...part.unique)
     m.conflicts.push(...part.conflicts)

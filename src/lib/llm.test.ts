@@ -100,3 +100,16 @@ it('讀模型清單：只留對話模型、去掉語音和圖片模型；失敗�
   vi.stubGlobal('fetch', async () => new Response('no', { status: 401 }))
   expect(await listModels('openai', 'k')).toBeNull()
 })
+
+it('空白或寫到一半被切斷的回應算失敗，各家的切斷標記都認得', async () => {
+  const say = (body: object) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body)))
+  const gemini = { provider: 'gemini', keys: { gemini: 'k' }, models: { gemini: 'g' } } as unknown as Settings
+  say({ choices: [{ message: { content: '寫到一' }, finish_reason: 'length' }] })
+  await expect(generate(settings, 's', 'u')).rejects.toMatchObject({ kind: 'cut' })
+  say({ choices: [{ message: { content: ' ' }, finish_reason: 'stop' }] })
+  await expect(generate(settings, 's', 'u')).rejects.toMatchObject({ kind: 'empty' })
+  say({ candidates: [{ content: { parts: [{ text: '寫到一' }] }, finishReason: 'MAX_TOKENS' }] })
+  await expect(generate(gemini, 's', 'u')).rejects.toMatchObject({ kind: 'cut' })
+  say({ candidates: [{ finishReason: 'SAFETY' }] })
+  await expect(generate(gemini, 's', 'u')).rejects.toMatchObject({ kind: 'empty' })
+})

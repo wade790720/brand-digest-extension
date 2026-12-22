@@ -75,5 +75,17 @@ it('頭像：只抓 IG 圖片網址、抓一次、不會蓋掉同時收到的貼
   expect(fetchMock).toHaveBeenCalledTimes(1)
   await importAll({ app: 'brand-digest', data: { 'creator:coach': { name: 'coach', fullName: '', codes: ['A'] } } })
   expect(mem.json('creator:coach').avatar).toBe('data:image/jpeg;base64,AA')
-  vi.unstubAllGlobals()
+})
+
+it('匯入舊備份：本機新做的腳本拆解和較新的理論對位留著，備份多出來的主題補進來', async () => {
+  const digest = { topic: 't' }
+  mem.set('post:A', { code: 'A', status: 'done', digest, script: { hook: '新' } })
+  mem.set('theory:coach', { a: { topic: 'a', markdown: '新', updatedAt: 200 }, b: { topic: 'b', markdown: '舊', updatedAt: 1 } })
+  await importAll({ app: 'brand-digest', data: {
+    'post:A': { code: 'A', status: 'done', digest, thumb: 'data:x' },
+    'theory:coach': { a: { topic: 'a', markdown: '舊', updatedAt: 100 }, b: { topic: 'b', markdown: '較新', updatedAt: 2 }, c: { topic: 'c', markdown: '補', updatedAt: 1 } },
+  } })
+  expect(mem.json('post:A')).toMatchObject({ script: { hook: '新' }, thumb: 'data:x' })
+  const th = mem.json('theory:coach')
+  expect([th.a.markdown, th.b.markdown, th.c.markdown]).toEqual(['新', '較新', '補'])
 })
